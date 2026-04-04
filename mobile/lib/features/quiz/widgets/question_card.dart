@@ -61,7 +61,9 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     final hasAnswered = quizState.userAnswers.containsKey(widget.question.id);
     final showAnswer = quizState.showAnswer && hasAnswered;
 
-    return SingleChildScrollView(
+    return Semantics(
+      label: '第 ${widget.questionNumber} 题，共 ${widget.totalQuestions} 题',
+      child: SingleChildScrollView(
       padding: EdgeInsets.all(16.w),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -89,21 +91,24 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
           SizedBox(height: 16.h),
 
           // 题目内容
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.all(16.w),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(12.r),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outline.withOpacity(0.2),
+          Semantics(
+            label: widget.question.question,
+            child: Container(
+              width: double.infinity,
+              padding: EdgeInsets.all(16.w),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(12.r),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outline.withOpacity(0.2),
+                ),
               ),
-            ),
-            child: Text(
-              widget.question.question,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    height: 1.5,
-                  ),
+              child: Text(
+                widget.question.question,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      height: 1.5,
+                    ),
+              ),
             ),
           ),
 
@@ -134,14 +139,18 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
           if (!hasAnswered && 
               _selectedOptions.isNotEmpty && 
               widget.question.questionType == QuestionType.multiple)
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => _submitAnswer(),
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.symmetric(vertical: 14.h),
+            Semantics(
+              button: true,
+              label: '提交答案',
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => _submitAnswer(),
+                  style: ElevatedButton.styleFrom(
+                    padding: EdgeInsets.symmetric(vertical: 14.h),
+                  ),
+                  child: const Text('提交答案'),
                 ),
-                child: const Text('提交答案'),
               ),
             ),
 
@@ -155,6 +164,7 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
           ],
         ],
       ),
+    ),
     );
   }
 
@@ -199,17 +209,22 @@ class _QuestionCardState extends ConsumerState<QuestionCard> {
     final isFavorite = ref.watch(isCurrentQuestionFavoriteProvider);
 
     return isFavorite.when(
-      data: (favorite) => IconButton(
-        icon: Icon(
-          favorite ? Icons.star : Icons.star_outline,
-          color: favorite ? Colors.amber : null,
+      data: (favorite) => Semantics(
+        button: true,
+        label: favorite ? '取消收藏此题' : '收藏此题',
+        checked: favorite,
+        child: IconButton(
+          icon: Icon(
+            favorite ? Icons.star : Icons.star_outline,
+            color: favorite ? Colors.amber : null,
+          ),
+          onPressed: () async {
+            final notifier = ref.read(quizProvider.notifier);
+            await notifier.toggleFavorite();
+            ref.invalidate(isCurrentQuestionFavoriteProvider);
+          },
+          tooltip: favorite ? '取消收藏' : '收藏',
         ),
-        onPressed: () async {
-          final notifier = ref.read(quizProvider.notifier);
-          await notifier.toggleFavorite();
-          ref.invalidate(isCurrentQuestionFavoriteProvider);
-        },
-        tooltip: favorite ? '取消收藏' : '收藏',
       ),
       loading: () => const SizedBox(
         width: 48,

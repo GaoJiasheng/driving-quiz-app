@@ -55,7 +55,23 @@ class OptionItem extends StatelessWidget {
       textColor = Theme.of(context).colorScheme.onSurface;
     }
 
-    return Container(
+    // 生成语义标签
+    String semanticLabel =
+        '选项 ${String.fromCharCode(65 + optionIndex)}：$option';
+    if (isCorrect == true) {
+      semanticLabel += '，正确答案';
+    } else if (isWrong) {
+      semanticLabel += '，选择错误';
+    } else if (isSelected) {
+      semanticLabel += '，已选中';
+    }
+
+    return Semantics(
+      button: onTap != null,
+      label: semanticLabel,
+      selected: isSelected,
+      enabled: onTap != null,
+      child: Container(
       margin: EdgeInsets.only(bottom: 12.h),
       child: InkWell(
         onTap: onTap,
@@ -116,15 +132,12 @@ class OptionItem extends StatelessWidget {
               // 状态图标
               if (icon != null) ...[
                 SizedBox(width: 8.w),
-                Icon(
-                  icon,
-                  color: borderColor,
-                  size: 24.sp,
-                ),
+                Icon(icon, color: borderColor, size: 24.sp),
               ],
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -22,6 +22,12 @@ enum QuizMode {
   favorites,
 }
 
+/// 连续答对激励触发的阈值
+const kStreakThresholds = [5, 10, 20];
+
+/// 里程碑百分比阈值
+const kMilestonePercents = [25, 50, 75, 100];
+
 /// 刷题状态
 class QuizState {
   /// 当前题库
@@ -54,6 +60,18 @@ class QuizState {
   /// 错误信息
   final String? error;
 
+  /// 当前连续答对次数
+  final int streakCount;
+
+  /// 已触发里程碑的百分比集合（避免重复弹出）
+  final Set<int> triggeredMilestones;
+
+  /// 等待 UI 展示的连续答对激励（null = 无需展示）
+  final int? pendingStreakCount;
+
+  /// 等待 UI 展示的里程碑（null = 无需展示）
+  final int? pendingMilestonePercent;
+
   QuizState({
     this.bank,
     this.questions = const [],
@@ -65,6 +83,10 @@ class QuizState {
     this.wrongQuestionIds = const {},
     this.isLoading = false,
     this.error,
+    this.streakCount = 0,
+    this.triggeredMilestones = const {},
+    this.pendingStreakCount,
+    this.pendingMilestonePercent,
   });
 
   /// 当前题目
@@ -127,6 +149,10 @@ class QuizState {
     bool? isLoading,
     String? error,
     bool resetWrongQuestionIds = false,
+    int? streakCount,
+    Set<int>? triggeredMilestones,
+    Object? pendingStreakCount = _sentinel,
+    Object? pendingMilestonePercent = _sentinel,
   }) {
     return QuizState(
       bank: bank ?? this.bank,
@@ -136,13 +162,24 @@ class QuizState {
       userAnswers: userAnswers ?? this.userAnswers,
       showAnswer: showAnswer ?? this.showAnswer,
       mode: mode ?? this.mode,
-      wrongQuestionIds: resetWrongQuestionIds 
-          ? const {} 
+      wrongQuestionIds: resetWrongQuestionIds
+          ? const {}
           : (wrongQuestionIds ?? this.wrongQuestionIds),
       isLoading: isLoading ?? this.isLoading,
       error: error,
+      streakCount: streakCount ?? this.streakCount,
+      triggeredMilestones: triggeredMilestones ?? this.triggeredMilestones,
+      pendingStreakCount: pendingStreakCount == _sentinel
+          ? this.pendingStreakCount
+          : pendingStreakCount as int?,
+      pendingMilestonePercent: pendingMilestonePercent == _sentinel
+          ? this.pendingMilestonePercent
+          : pendingMilestonePercent as int?,
     );
   }
+}
+
+const _sentinel = Object();
 }
 
 /// 刷题状态管理器
@@ -247,28 +284,19 @@ class QuizNotifier extends StateNotifier<QuizState> {
   }
 
   /// 提交答案
-  /// 
+  ///
   /// [selectedOptions] 用户选择的选项索引列表
   Future<void> submitAnswer(List<int> selectedOptions) async {
     final question = state.currentQuestion;
     final bank = state.bank;
-    
+
     if (question == null || bank == null) return;
 
-    // 判断是否正确
     final userAnswerSorted = List<int>.from(selectedOptions)..sort();
     final correctAnswerSorted = List<int>.from(question.answer)..sort();
     final isCorrect = userAnswerSorted.length == correctAnswerSorted.length &&
         userAnswerSorted.every((e) => correctAnswerSorted.contains(e));
 
-    // 调试信息
-    print('📝 答题判断:');
-    print('   题目: ${question.question.substring(0, question.question.length > 20 ? 20 : question.question.length)}...');
-    print('   用户答案: $userAnswerSorted');
-    print('   正确答案: $correctAnswerSorted');
-    print('   判断结果: ${isCorrect ? "✅ 正确" : "❌ 错误"}');
-
-    // 保存答题记录
     await _answerRepository.saveAnswerRecord(
       bankId: bank.id,
       questionId: question.id,
@@ -276,13 +304,50 @@ class QuizNotifier extends StateNotifier<QuizState> {
       isCorrect: isCorrect,
     );
 
-    // 更新状态
     final newAnswers = Map<String, List<int>>.from(state.userAnswers);
     newAnswers[question.id] = selectedOptions;
+
+    // ── 连续答对计数 ──
+    final newStreak = isCorrect ? state.streakCount + 1 : 0;
+    int? pendingStreak;
+    if (isCorrect && kStreakThresholds.contains(newStreak)) {
+      pendingStreak = newStreak;
+    }
+
+    // ── 里程碑检查（基于已答题数占总题数的比例）──
+    final answeredCount = newAnswers.length;
+    final total = state.totalQuestions;
+    int? pendingMilestone;
+    if (total > 0) {
+      final percent = (answeredCount / total * 100).floor();
+      for (final threshold in kMilestonePercents) {
+        if (percent >= threshold &&
+            !state.triggeredMilestones.contains(threshold)) {
+          pendingMilestone = threshold;
+          break;
+        }
+      }
+    }
+
+    final newMilestones = pendingMilestone != null
+        ? {...state.triggeredMilestones, pendingMilestone}
+        : state.triggeredMilestones;
 
     state = state.copyWith(
       userAnswers: newAnswers,
       showAnswer: true,
+      streakCount: newStreak,
+      triggeredMilestones: newMilestones,
+      pendingStreakCount: pendingStreak,
+      pendingMilestonePercent: pendingMilestone,
+    );
+  }
+
+  /// 清除已消费的激励状态（UI 展示后调用）
+  void clearPendingRewards() {
+    state = state.copyWith(
+      pendingStreakCount: null,
+      pendingMilestonePercent: null,
     );
   }
 

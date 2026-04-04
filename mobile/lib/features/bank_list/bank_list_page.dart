@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../providers/bank_provider.dart';
 import '../../providers/stats_provider.dart';
 import '../../providers/quiz_provider.dart';
+import '../../providers/locale_provider.dart';
 import '../quiz/quiz_page.dart';
 import 'widgets/local_bank_card.dart';
 import 'widgets/remote_bank_card.dart';
@@ -206,6 +207,45 @@ class _BankListPageState extends ConsumerState<BankListPage>
               final bank = banks[index];
               return LocalBankCard(
                 bank: bank,
+                onUpdate: () async {
+                  final s = ref.read(appStringsProvider);
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(s.hasUpdate),
+                      content: Text(
+                        s.languageChinese == '中文'
+                            ? '发现新版本，是否更新？\n更新不会影响您的答题记录。'
+                            : 'New version available. Update?\nYour records will be kept.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          child: Text(s.cancel),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(true),
+                          child: Text(s.download),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed == true && context.mounted) {
+                    final success = await ref
+                        .read(bankUpdateProvider.notifier)
+                        .updateBank(bank.id);
+                    ref.invalidate(localBanksProvider);
+                    ref.invalidate(banksWithUpdateProvider);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(
+                          success ? s.downloadSuccess(bank.name) : s.downloadFailed(bank.name),
+                        ),
+                        backgroundColor: success ? Colors.green : Colors.red,
+                      ));
+                    }
+                  }
+                },
                 onTap: () async {
                   // 选中题库并跳转到刷题页面（顺序模式）
                   ref.read(selectedBankIdProvider.notifier).state =

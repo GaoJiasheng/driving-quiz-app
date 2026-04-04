@@ -4,6 +4,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/question_bank.dart';
 import '../../../providers/stats_provider.dart';
+import '../../../providers/bank_provider.dart';
+import '../../../providers/locale_provider.dart';
 import 'bank_options_sheet.dart';
 
 /// 本地题库卡片
@@ -15,6 +17,7 @@ class LocalBankCard extends ConsumerWidget {
   final VoidCallback onDelete;
   final VoidCallback? onWrongQuestions;
   final VoidCallback? onFavorites;
+  final VoidCallback? onUpdate;
 
   const LocalBankCard({
     super.key,
@@ -23,11 +26,16 @@ class LocalBankCard extends ConsumerWidget {
     required this.onDelete,
     this.onWrongQuestions,
     this.onFavorites,
+    this.onUpdate,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(bankStatsProvider(bank.id));
+    final updatesAsync = ref.watch(banksWithUpdateProvider);
+    final hasUpdate = updatesAsync.valueOrNull?.contains(bank.id) ?? false;
+    final isUpdating = ref.watch(bankUpdateProvider)[bank.id] ?? false;
+    final s = ref.watch(appStringsProvider);
 
     return Card(
       margin: EdgeInsets.only(bottom: 16.h),
@@ -43,6 +51,15 @@ class LocalBankCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 有更新提示条
+              if (hasUpdate)
+                _UpdateBanner(
+                  isUpdating: isUpdating,
+                  s: s,
+                  onUpdate: onUpdate,
+                ),
+              if (hasUpdate) SizedBox(height: 8.h),
+
               // 标题行
               Row(
                 children: [
@@ -291,5 +308,68 @@ class LocalBankCard extends ConsumerWidget {
     } else {
       return Colors.grey;
     }
+  }
+}
+
+/// "有更新"提示横幅
+class _UpdateBanner extends StatelessWidget {
+  final bool isUpdating;
+  final dynamic s;
+  final VoidCallback? onUpdate;
+
+  const _UpdateBanner({
+    required this.isUpdating,
+    required this.s,
+    this.onUpdate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: Colors.orange.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(8.r),
+        border: Border.all(color: Colors.orange.withOpacity(0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.system_update, color: Colors.orange, size: 16),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              s.hasUpdate,
+              style: TextStyle(
+                fontSize: 13.sp,
+                color: Colors.orange.shade800,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          isUpdating
+              ? SizedBox(
+                  width: 16.w,
+                  height: 16.w,
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation(Colors.orange),
+                  ),
+                )
+              : TextButton(
+                  onPressed: onUpdate,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: Colors.orange,
+                  ),
+                  child: Text(
+                    s.download,
+                    style: TextStyle(fontSize: 12.sp),
+                  ),
+                ),
+        ],
+      ),
+    );
   }
 }

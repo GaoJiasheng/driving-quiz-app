@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../providers/quiz_provider.dart';
 import '../../providers/bank_provider.dart';
+import '../../providers/locale_provider.dart';
 import 'widgets/question_card.dart';
 import 'widgets/quiz_bottom_bar.dart';
 import 'widgets/quiz_drawer.dart';
@@ -92,10 +94,37 @@ class _QuizPageState extends ConsumerState<QuizPage> {
   Widget build(BuildContext context) {
     final quizState = ref.watch(quizProvider);
 
+    // ── 情感化激励：监听连续答对 / 里程碑 ──
+    ref.listen<QuizState>(quizProvider, (prev, next) {
+      if (!mounted) return;
+      // 连续答对激励
+      if (next.pendingStreakCount != null &&
+          next.pendingStreakCount != prev?.pendingStreakCount) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showStreakSnackbar(next.pendingStreakCount!);
+          ref.read(quizProvider.notifier).clearPendingRewards();
+        });
+      }
+      // 里程碑提示
+      if (next.pendingMilestonePercent != null &&
+          next.pendingMilestonePercent != prev?.pendingMilestonePercent) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            if (next.pendingMilestonePercent == 100) {
+              _showCompletionDialog();
+            } else {
+              _showMilestoneDialog(next.pendingMilestonePercent!);
+            }
+          }
+          ref.read(quizProvider.notifier).clearPendingRewards();
+        });
+      }
+    });
+
     // 同步PageController的页面到当前题目索引
-    if (_isInitialized && 
+    if (_isInitialized &&
         _pageController != null &&
-        _pageController!.hasClients && 
+        _pageController!.hasClients &&
         _pageController!.page?.round() != quizState.currentIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _pageController != null && _pageController!.hasClients) {
@@ -263,14 +292,160 @@ class _QuizPageState extends ConsumerState<QuizPage> {
   }
 
   String _getEmptyMessage(QuizMode mode) {
+    final s = ref.read(appStringsProvider);
     switch (mode) {
       case QuizMode.wrongQuestions:
-        return '暂无错题\n继续努力！';
+        return s.noWrongQuestions;
       case QuizMode.favorites:
-        return '暂无收藏题目\n先去收藏一些题目吧';
+        return s.noFavorites;
       default:
-        return '该题库暂无题目';
+        return s.noQuestionsInMode;
     }
   }
 
+  /// 连续答对激励 Snackbar
+  void _showStreakSnackbar(int count) {
+    final s = ref.read(appStringsProvider);
+    HapticFeedback.mediumImpact();
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Text('🔥', style: TextStyle(fontSize: 20)),
+            SizedBox(width: 8.w),
+            Text(
+              s.streakTitle(count),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        backgroundColor: Colors.deepOrange,
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+      ),
+    );
+  }
+
+  /// 里程碑对话框（25% / 50% / 75%）
+  void _showMilestoneDialog(int percent) {
+    final s = ref.read(appStringsProvider);
+    HapticFeedback.lightImpact();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
+        title: Column(
+          children: [
+            Text(
+              percent <= 25 ? '🌱' : percent <= 50 ? '🌿' : '🌳',
+              style: TextStyle(fontSize: 40.sp),
+            ),
+            SizedBox(height: 8.h),
+            Text(
+              s.milestoneTitle(percent),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp),
+            ),
+          ],
+        ),
+        content: Text(
+          s.milestoneContent(percent),
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.continueQuiz),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 完成庆祝对话框（100%）
+  void _showCompletionDialog() {
+    final s = ref.read(appStringsProvider);
+    final quizState = ref.read(quizProvider);
+    HapticFeedback.heavyImpact();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
+        title: Column(
+          children: [
+            Text('🎉', style: TextStyle(fontSize: 48.sp)),
+            SizedBox(height: 8.h),
+            Text(
+              s.allDoneTitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20.sp),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              s.allDoneContent(quizState.totalQuestions),
+              textAlign: TextAlign.center,
+            ),
+            SizedBox(height: 16.h),
+            _buildCompletionStat(
+              s.totalCorrect,
+              '${quizState.userAnswers.length}',
+              Colors.green,
+            ),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          OutlinedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              ref.read(quizProvider.notifier).reset();
+              Navigator.of(context).pop(true);
+            },
+            child: Text(s.backToList),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              // 重新从头开始
+              final bank = quizState.bank;
+              if (bank != null) {
+                await ref
+                    .read(quizProvider.notifier)
+                    .startQuiz(bank, mode: quizState.mode);
+              }
+            },
+            child: Text(s.restartQuiz),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompletionStat(String label, String value, Color color) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(8.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w500)),
+          SizedBox(width: 8.w),
+          Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 18.sp)),
+        ],
+      ),
+    );
+  }
 }

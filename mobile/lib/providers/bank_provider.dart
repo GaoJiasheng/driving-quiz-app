@@ -200,3 +200,57 @@ final selectedBankProvider = FutureProvider<QuestionBank?>((ref) async {
   final repository = ref.watch(bankRepositoryProvider);
   return await repository.getLocalBankById(bankId);
 });
+
+/// 有更新的题库 ID 集合 Provider
+///
+/// 比较本地版本与远程版本，返回需要更新的题库 ID 集合
+final banksWithUpdateProvider = FutureProvider.autoDispose<Set<String>>((ref) async {
+  final localAsync = ref.watch(localBanksProvider);
+  final remoteAsync = ref.watch(remoteBanksProvider);
+
+  final localBanks = localAsync.valueOrNull ?? [];
+  final remoteBanks = remoteAsync.valueOrNull ?? [];
+
+  final localVersionMap = {for (final b in localBanks) b.id: b.version};
+  final updatable = <String>{};
+
+  for (final remote in remoteBanks) {
+    final localVersion = localVersionMap[remote.id];
+    if (localVersion != null && localVersion != remote.version) {
+      updatable.add(remote.id);
+    }
+  }
+
+  return updatable;
+});
+
+/// 更新题库（下载新版本，保留用户数据）
+class BankUpdateNotifier extends StateNotifier<Map<String, bool>> {
+  final BankRepository _repository;
+
+  BankUpdateNotifier(this._repository) : super({});
+
+  /// 执行题库更新
+  ///
+  /// 下载新版本题库数据并覆盖保存，答题记录、错题、收藏均保留
+  Future<bool> updateBank(String bankId) async {
+    state = {...state, bankId: true};
+    try {
+      final bank = await _repository.downloadBank(bankId);
+      await _repository.saveBankToLocal(bank);
+      state = Map.from(state)..remove(bankId);
+      return true;
+    } catch (_) {
+      state = Map.from(state)..remove(bankId);
+      return false;
+    }
+  }
+
+  bool isUpdating(String bankId) => state[bankId] ?? false;
+}
+
+final bankUpdateProvider =
+    StateNotifierProvider<BankUpdateNotifier, Map<String, bool>>((ref) {
+  final repository = ref.watch(bankRepositoryProvider);
+  return BankUpdateNotifier(repository);
+});
